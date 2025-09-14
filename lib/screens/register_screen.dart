@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:http/http.dart' as http;
 
-import 'package:flutter_application_1/services/consent_service.dart';
+import 'package:Sanchara/services/consent_service.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});

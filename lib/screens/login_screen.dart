@@ -44,19 +44,47 @@ class _LoginScreenState extends State<LoginScreen> {
       if (response.statusCode == 200 && data['data']?['token'] != null) {
         final token = data['data']['token'];
 
-        // Save to secure storage
+        // Save token to secure storage
         await _secureStorage.write(key: 'authToken', value: token);
 
-        // Save to SharedPreferences for splash screen
+        // Fetch profile using token
+        String username = 'User';
+        try {
+          final profileRes = await http.get(
+            Uri.parse(
+              'https://sanchara-api1.sreecharandesu.in/api/auth/profile',
+            ),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Content-Type': 'application/json',
+            },
+          );
+
+          if (profileRes.statusCode == 200) {
+            final profileData = jsonDecode(profileRes.body);
+            username = profileData['data']['user']['username'] ?? 'User';
+          } else {
+            debugPrint(
+              "❌ Failed to fetch profile: ${profileRes.statusCode} ${profileRes.body}",
+            );
+          }
+        } catch (e) {
+          debugPrint("❌ Error fetching profile: $e");
+        }
+
+        // Save to SharedPreferences
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('authToken', token);
+        await prefs.setString('username', username); // ✅ Bonus: cache username
         await prefs.setBool('hasGivenConsent', false); // Trigger consent dialog
 
         if (!context.mounted) return;
         Navigator.pushReplacementNamed(context, '/dashboard');
       } else {
         final errorMessage = data['error'] ?? data['message'] ?? 'Login failed';
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errorMessage)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(errorMessage)));
       }
     } catch (e) {
       setState(() => isLoading = false);
@@ -98,10 +126,14 @@ class _LoginScreenState extends State<LoginScreen> {
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: isMobile ? double.infinity : 500),
+            constraints: BoxConstraints(
+              maxWidth: isMobile ? double.infinity : 500,
+            ),
             child: Card(
               elevation: 6,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
               color: const Color(0xFFFFFFFF),
               child: Padding(
                 padding: const EdgeInsets.all(24.0),
@@ -125,7 +157,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 24),
 
-                    // Email Field
                     TextField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
@@ -137,39 +168,46 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 16),
 
-                    // Password Field
                     TextField(
                       controller: _passwordController,
                       obscureText: !showPassword,
                       style: const TextStyle(color: Color(0xFF333446)),
-                      decoration: _inputDecoration(
-                        "Password",
-                        const Icon(Icons.lock, color: Color(0xFF333446)),
-                      ).copyWith(
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            showPassword ? Icons.visibility_off : Icons.visibility,
-                            color: const Color(0xFF333446),
+                      decoration:
+                          _inputDecoration(
+                            "Password",
+                            const Icon(Icons.lock, color: Color(0xFF333446)),
+                          ).copyWith(
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                showPassword
+                                    ? Icons.visibility_off
+                                    : Icons.visibility,
+                                color: const Color(0xFF333446),
+                              ),
+                              onPressed: () =>
+                                  setState(() => showPassword = !showPassword),
+                            ),
                           ),
-                          onPressed: () => setState(() => showPassword = !showPassword),
-                        ),
-                      ),
                     ),
                     const SizedBox(height: 24),
 
-                    // Login Button
                     isLoading
                         ? const CircularProgressIndicator()
                         : SizedBox(
                             width: double.infinity,
                             child: ElevatedButton.icon(
                               onPressed: _login,
-                              icon: const Icon(Icons.login, color: Colors.white),
+                              icon: const Icon(
+                                Icons.login,
+                                color: Colors.white,
+                              ),
                               label: const Text("Login"),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF3674B5),
                                 foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(8),
                                 ),
@@ -179,7 +217,6 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                     const SizedBox(height: 24),
 
-                    // Register Prompt
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -188,7 +225,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           style: TextStyle(color: Color(0xFF333446)),
                         ),
                         TextButton(
-                          onPressed: () => Navigator.pushNamed(context, '/register'),
+                          onPressed: () =>
+                              Navigator.pushNamed(context, '/register'),
                           style: TextButton.styleFrom(
                             foregroundColor: const Color(0xFF333446),
                             textStyle: const TextStyle(

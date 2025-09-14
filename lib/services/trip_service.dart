@@ -1,288 +1,256 @@
-import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:Sanchara/services/trip_manager.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:Sanchara/services/consent_service.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:flutter_application_1/services/consent_service.dart';
+import 'package:Sanchara/main.dart';
 
-typedef TripCallback = void Function(Map<String, String> tripInfo);
+@pragma('vm:entry-point')
+void onServiceStart(ServiceInstance service) async {
+  await TripService.instance.handleServiceStart(service);
+}
 
 class TripService {
   TripService._();
   static final TripService instance = TripService._();
 
-  // Callback holders
-  TripCallback? _onTripStarted;
-  TripCallback? _onTripStopped;
-
-  // Notifications plugin
   final FlutterLocalNotificationsPlugin _notif =
       FlutterLocalNotificationsPlugin();
 
-  // Location subscription
-  StreamSubscription<Position>? _positionSub;
+  FlutterLocalNotificationsPlugin get notif => _notif;
 
-  // Internal state
-  Position? _startPosition;
-  Position? _pendingStart;
-  bool _tripStarted = false;
-  String? _tripId;
-  Timer? _autoStartTimer;
-  Timer? _stationaryTimer;
-  final List<Position> _collected = [];
-  Position? _lastPos;
-
-  // Thresholds
-  static const double _startThreshold = 200.0;
-  static const double _stationaryThreshold = 20.0;
-  static const int _autoStartMin = 2;
-  static const int _stationaryMin = 10;
-
-  /// Initialize notifications + background service
   Future<void> init() async {
-    // Initialize notifications
+    debugPrint("🔧 TripService.init() called");
+
+    const AndroidNotificationChannel trackingChannel =
+        AndroidNotificationChannel(
+          'trip_track',
+          'Trip Tracking',
+          description: 'Used for trip tracking service',
+          importance: Importance.high,
+        );
+
+    const AndroidNotificationChannel startChannel = AndroidNotificationChannel(
+      'trip_start_chan',
+      'Trip Start',
+      description: 'Detect trip start',
+      importance: Importance.max,
+    );
+
+    const AndroidNotificationChannel stopChannel = AndroidNotificationChannel(
+      'trip_stop_chan',
+      'Trip Stop',
+      description: 'Notify when trip ends',
+      importance: Importance.high,
+    );
+
+    const AndroidNotificationChannel permissionChannel =
+        AndroidNotificationChannel(
+          'permission_chan',
+          'Permission Required',
+          description: 'Informs user about missing permissions',
+          importance: Importance.max,
+        );
+
+    final androidNotif = _notif
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    await androidNotif?.createNotificationChannel(trackingChannel);
+    await androidNotif?.createNotificationChannel(startChannel);
+    await androidNotif?.createNotificationChannel(stopChannel);
+    await androidNotif?.createNotificationChannel(permissionChannel);
+    debugPrint("✅ Notification channels created");
+      final batteryStatus = await Permission.ignoreBatteryOptimizations.status;
+  if (!batteryStatus.isGranted) {
+    debugPrint("⚠️ Requesting battery optimization exclusion");
+    await Permission.ignoreBatteryOptimizations.request();
+  }
+
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
     const iosInit = DarwinInitializationSettings();
+
     await _notif.initialize(
       const InitializationSettings(android: androidInit, iOS: iosInit),
       onDidReceiveNotificationResponse: (details) {
-        if (details.payload == 'START') {
-          _confirmStart();
-        } else {
-          _cancelStart();
+        final actionId = details.actionId;
+        debugPrint("🔔 Notification action received: $actionId");
+        if (actionId == 'yes') {
+          TripManager.instance.confirmStart();
+          
+        }
+        if (actionId == 'no') {
+          TripManager.instance.cancelStart();
         }
       },
     );
+    debugPrint("✅ Notification system initialized");
 
-    // Configure background service
     await FlutterBackgroundService().configure(
       androidConfiguration: AndroidConfiguration(
-        onStart: _onServiceStart,
+        onStart: onServiceStart, // ✅ Top-level entry point
         autoStart: true,
         isForegroundMode: true,
         notificationChannelId: 'trip_track',
         initialNotificationTitle: 'Trip Tracking',
-        initialNotificationContent: 'Monitoring your movement…',
+        initialNotificationContent: 'Tracking your movement…',
         foregroundServiceNotificationId: 888,
       ),
       iosConfiguration: IosConfiguration(
-        autoStart: true,
-        onForeground: _onServiceStart,
+        autoStart: false,
+        onForeground: onServiceStart,
         onBackground: (_) async => true,
       ),
     );
+    debugPrint("✅ Background service configured");
+  }
 
-    // Start the service
+  Future<void> start() async {
+    debugPrint("🚀 TripService.start() called");
+
+    if (await Permission.notification.isDenied) {
+      debugPrint("⚠️ Notification permission denied, requesting...");
+      await Permission.notification.request();
+    }
+
     await FlutterBackgroundService().startService();
+    debugPrint("✅ Background service started");
   }
 
-  /// Public API: hook up your UI callbacks
-  void startTracking({
-    required TripCallback onTripStarted,
-    required TripCallback onTripStopped,
-  }) {
-    _onTripStarted = onTripStarted;
-    _onTripStopped = onTripStopped;
+  Future<void> stop() async {
+    debugPrint("🛑 TripService.stop() called");
+    FlutterBackgroundService().invoke("stopService");
   }
 
-  @pragma('vm:entry-point')
-  static void _onServiceStart(ServiceInstance service) async {
-    final svc = TripService.instance;
-    // Ensure permissions + GPS
-    final perms = await ConsentService.requestAllPermissions(
-      background: true,
-      notifications: true,
-      location: true,
-    );
-    final ok = perms['location']?.isGranted == true &&
-        await Geolocator.isLocationServiceEnabled();
-    if (!ok) return;
+  Future<void> handleServiceStart(ServiceInstance service) async {
+    debugPrint("🚀 handleServiceStart triggered");
 
-    svc._positionSub?.cancel();
-    svc._positionSub = Geolocator.getPositionStream(
-      locationSettings:
-          const LocationSettings(accuracy: LocationAccuracy.best, distanceFilter: 20),
-    ).listen(svc._onLocationUpdate);
-  }
+    final notif = TripService.instance._notif;
 
-  Future<void> _onLocationUpdate(Position pos) async {
-    if (_tripStarted) {
-      _collected.add(pos);
-      _checkStationary(pos);
-      _lastPos = pos;
+    final locationStatus = await Permission.locationAlways.status;
+   final notifStatus = await Permission.notification.status;
+
+    final gpsEnabled = await Geolocator.isLocationServiceEnabled();
+
+    debugPrint("🔍 Permissions check:");
+    debugPrint("   LocationAlways: ${locationStatus.isGranted}");
+    debugPrint("   Notification: ${notifStatus.isGranted}");
+    debugPrint("   GPS Enabled: $gpsEnabled");
+
+    final ok = locationStatus.isGranted && notifStatus.isGranted && gpsEnabled;
+
+    if (!ok) {
+      debugPrint("❌ Missing permissions or GPS disabled");
+
+      const androidDetails = AndroidNotificationDetails(
+        'permission_chan',
+        'Permission Required',
+        channelDescription: 'Informs user about missing permissions',
+        importance: Importance.max,
+        priority: Priority.high,
+        icon: '@mipmap/ic_launcher',
+      );
+
+      await notif.show(
+        1,
+        'Permissions Required',
+        'Location, notifications, and GPS must be enabled.',
+        const NotificationDetails(android: androidDetails),
+      );
       return;
     }
 
-    // Mark potential start location
-    _startPosition ??= pos;
-    final dist = Geolocator.distanceBetween(
-      _startPosition!.latitude,
-      _startPosition!.longitude,
-      pos.latitude,
-      pos.longitude,
-    );
+    debugPrint("✅ Permissions OK, starting location stream");
 
-    if (dist > _startThreshold) {
-      _pendingStart = pos;
-      await _showStartNotification();
-      _scheduleAutoStart();
-      _startPosition = null;
-    }
-  }
-
-  Future<void> _showStartNotification() async {
-    const androidDetails = AndroidNotificationDetails(
-      'trip_start_chan',
-      'Trip Start',
-      channelDescription: 'Detect trip start',
-      importance: Importance.max,
-      priority: Priority.high,
-      actions: [
-        AndroidNotificationAction('yes', 'Yes', showsUserInterface: true, cancelNotification: true),
-        AndroidNotificationAction('no',  'No',  showsUserInterface: true, cancelNotification: true),
-      ],
-    );
-    await _notif.show(
-      0,
-      'Trip Detected',
-      'You moved over ${_startThreshold.toInt()} m. Start trip?',
-      const NotificationDetails(android: androidDetails),
-      payload: 'START',
-    );
-  }
-
-  void _confirmStart() {
-    _autoStartTimer?.cancel();
-    _beginTrip(userInitiated: true);
-  }
-
-  void _cancelStart() {
-    _autoStartTimer?.cancel();
-    _pendingStart = null;
-  }
-
-  void _scheduleAutoStart() {
-    _autoStartTimer?.cancel();
-    _autoStartTimer = Timer(
-      const Duration(minutes: _autoStartMin),
-      () => _beginTrip(userInitiated: false),
-    );
-  }
-
-  Future<void> _beginTrip({required bool userInitiated}) async {
-    if (_tripStarted) return;
-
-    final startPos = _pendingStart ??
-        await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.best);
-
-    // Build payload
-    final payload = {
-      'timestamp': DateTime.now().toUtc().millisecondsSinceEpoch,
-      'lat': startPos.latitude,
-      'lng': startPos.longitude,
-      'deviceId': await ConsentService.getDeviceId(),
-      'modes':     ['walk', 'car'],
-      'companions': [{'name': 'A', 'phone': '...'}],
-      'destLat':   12.91,
-      'destLng':   77.59,
-      'destAddress': 'Some place',
-      'userInitiated': userInitiated,
-    };
-
-    final res = await http.post(
-      Uri.parse('https://sanchara-api1.sreecharandesu.in/api/trips/start-trip'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(payload),
-    );
-
-    if (res.statusCode == 201) {
-      final map = jsonDecode(res.body) as Map<String, dynamic>;
-      _tripId = map['data']?['trip']?['id']?.toString();
-      _tripStarted = true;
-      _collected
-        ..clear()
-        ..add(startPos);
-      _lastPos = startPos;
-      _pendingStart = null;
-      _autoStartTimer?.cancel();
-      _startStationaryTimer();
-
-      // Notify UI
-      _onTripStarted?.call({
-        'id':     _tripId!,
-        'start':  '${startPos.latitude},${startPos.longitude}',
-        'mode':   'walk',
-        'time':   DateTime.now().toIso8601String(),
-        'title':  'Trip started',
-      });
-    }
-  }
-
-  void _startStationaryTimer() {
-    _stationaryTimer?.cancel();
-    _stationaryTimer = Timer(
-      const Duration(minutes: _stationaryMin),
-      _endTrip,
-    );
-  }
-
-  void _checkStationary(Position pos) {
-    if (_lastPos == null) return;
-    final moved = Geolocator.distanceBetween(
-      _lastPos!.latitude,
-      _lastPos!.longitude,
-      pos.latitude,
-      pos.longitude,
-    );
-    if (moved < _stationaryThreshold && pos.speed < 0.5) {
-      if (!(_stationaryTimer?.isActive ?? false)) _startStationaryTimer();
-    } else {
-      _stationaryTimer?.cancel();
-    }
-  }
-
-  Future<void> _endTrip() async {
-    if (!_tripStarted || _tripId == null) return;
-
-    final payload = {
-      'deviceId': await ConsentService.getDeviceId(),
-      'tripId':   _tripId,
-      'positions': _collected.map((p) => {
-            'lat': p.latitude,
-            'lon': p.longitude,
-            'timestamp': p.timestamp.toIso8601String(),
-            'accuracy':  p.accuracy,
-          }).toList(),
-    };
-
-    await http.post(
-      Uri.parse('https://sanchara-api1.sreecharandesu.in/api/trips/stop-trip'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(payload),
-    );
-
-    _tripStarted = false;
-    _stationaryTimer?.cancel();
-
-    _onTripStopped?.call({
-      'id':     _tripId!,
-      'end':    DateTime.now().toIso8601String(),
-      'title':  'Trip ended',
-      'mode':   'walk',
-      'time':   '...'
+    Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.best,
+        distanceFilter: 5,
+      ),
+    ).listen((pos) {
+      debugPrint(
+        "📍 Location update received: lat=${pos.latitude}, lng=${pos.longitude}, speed=${pos.speed}",
+      );
+      TripManager.instance.onLocationUpdate(pos);
     });
 
-    _tripId = null;
-    _collected.clear();
-    _lastPos = null;
-    _startPosition = null;
+    debugPrint("📡 Location stream active");
   }
 
-  Future<void> dispose() async {
-    await _positionSub?.cancel();
-    _autoStartTimer?.cancel();
-    _stationaryTimer?.cancel();
+  Future<void> ingestSinglePoint({
+    required String tripId,
+    required DateTime timestamp,
+    required double lat,
+    required double lng,
+    required String mode,
+  }) async {
+    debugPrint("📤 Sending single point: $lat, $lng");
+
+    final token = await ConsentService.getAuthToken();
+
+    final payload = {
+      'tripId': tripId,
+      'timestamp': timestamp.toUtc().millisecondsSinceEpoch,
+      'lat': lat,
+      'lng': lng,
+      'mode': mode,
+    };
+
+    try {
+      final res = await http.post(
+        Uri.parse(
+          'https://sanchara-api1.sreecharandesu.in/api/trips/ingest-location',
+        ),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode(payload),
+      );
+
+      if (res.statusCode == 201) {
+        debugPrint("✅ Single point ingested");
+      } else {
+        debugPrint("❌ Failed to ingest point: ${res.body}");
+      }
+    } catch (e) {
+      debugPrint("❌ Error ingesting point: $e");
+    }
+  }
+
+  Future<void> ingestBatchPoints({
+    required String tripId,
+    required List<Map<String, dynamic>> points,
+  }) async {
+    debugPrint("📤 Sending batch points: ${points.length} points");
+
+    final token = await ConsentService.getAuthToken();
+
+    final payload = {'tripId': tripId, 'points': points};
+
+    try {
+      final res = await http.post(
+        Uri.parse(
+          'https://sanchara-api1.sreecharandesu.in/api/trips/batch-ingest',
+        ),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode(payload),
+      );
+
+      if (res.statusCode == 201) {
+        debugPrint("✅ Batch points ingested");
+      } else {
+        debugPrint("❌ Batch ingest failed: ${res.body}");
+      }
+    } catch (e) {
+      debugPrint("❌ Error in batch ingest: $e");
+    }
   }
 }

@@ -1,61 +1,76 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 class PermissionApi {
   static const _baseUrl = 'https://sanchara-api1.sreecharandesu.in/api';
 
-  /// Fetches the last-known permission status for [permission] on [deviceId].
-  /// Returns the status string (e.g. "granted", "denied") or null if none.
+  static Future<String?> _getAuthToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('authToken');
+  }
+
+  /// Fetches the last-known permission status for [permission] on [deviceid].
   static Future<String?> getPermissionStatus({
-    required String deviceId,
+    required String deviceid,
     required String permission,
   }) async {
-    final uri = Uri.parse(
-      '$_baseUrl/permissions/status'
-      '?deviceId=$deviceId'
-      '&permission=$permission',
+    final token = await _getAuthToken();
+    final uri = Uri.parse('$_baseUrl/permissions/status');
+
+    final res = await http.post(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({'deviceid': deviceid, 'permission': permission}),
     );
-    final res = await http.get(uri);
-    if (res.statusCode == 200) {
+
+    if (res.statusCode == 200 || res.statusCode == 201) {
       final map = jsonDecode(res.body) as Map<String, dynamic>;
       return map['data']?['status'] as String?;
     }
+
+    print("❌ Failed to fetch permission status: ${res.statusCode} ${res.body}");
     return null;
   }
 
   /// Logs the outcome of a permission request.
-  ///
-  /// You can pass an optional [userId] and [dedicated] tag to track
-  /// both device-level and user-level permission decisions.
-  /// Returns true if the server acknowledged the log.
   static Future<bool> logPermission({
-    required String deviceId,
+    required String deviceid,
     required String permission,
     required String status,
     String? error,
     String? userId,
     String? dedicated,
   }) async {
+    final token = await _getAuthToken();
     final uri = Uri.parse('$_baseUrl/permissions/log');
     final body = <String, dynamic>{
-      'deviceId': deviceId,
-      if (userId     != null) 'userId':     userId,
-      if (dedicated  != null) 'dedicated':  dedicated,
+      'deviceid': deviceid,
       'permission': permission,
-      'status':     status,
-      if (error      != null) 'error':      error,
+      'status': status,
+      if (error != null) 'error': error,
+      if (userId != null) 'userId': userId,
+      if (dedicated != null) 'dedicated': dedicated,
     };
 
     final res = await http.post(
       uri,
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      },
       body: jsonEncode(body),
     );
 
-    if (res.statusCode == 200) {
+    if (res.statusCode == 200 || res.statusCode == 201) {
       final map = jsonDecode(res.body) as Map<String, dynamic>;
       return map['success'] as bool? ?? false;
     }
+
+    print("❌ Failed to log permission: ${res.statusCode} ${res.body}");
     return false;
   }
 }

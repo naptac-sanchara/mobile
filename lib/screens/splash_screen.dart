@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
-import 'package:flutter_application_1/screens/register_screen.dart';
-import 'package:flutter_application_1/screens/dashboard_screen.dart';
+import 'package:Sanchara/screens/register_screen.dart';
+import 'package:Sanchara/screens/dashboard_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -61,29 +61,28 @@ class _SplashScreenState extends State<SplashScreen>
     });
   }
 
- Future<void> _handleNavigation() async {
-  final prefs = await SharedPreferences.getInstance();
-  final isGuest = prefs.getBool('isGuest') ?? false;
-  final hasConsent = prefs.getBool('hasGivenConsent') ?? false;
-  final isLoggedIn = prefs.getString('authToken') != null;
+  Future<void> _handleNavigation() async {
+    final prefs = await SharedPreferences.getInstance();
+    final isGuest = prefs.getBool('isGuest') ?? false;
+    final isLoggedIn = prefs.getString('authToken') != null;
 
-  final shouldShowDashboard = isGuest || isLoggedIn;
+    final shouldShowDashboard = isGuest || isLoggedIn;
 
-  if (shouldShowDashboard) {
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => DashboardScreen(showConsent: !hasConsent),
-      ),
-    );
-  } else {
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const RegisterScreen()),
-    );
+    if (shouldShowDashboard) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              DashboardScreen(userName: prefs.getString('userName') ?? 'User'),
+        ),
+      );
+    } else {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const RegisterScreen()),
+      );
+    }
   }
-}
-
 
   @override
   void dispose() {
@@ -115,7 +114,7 @@ class _SplashScreenState extends State<SplashScreen>
             SlideTransition(
               position: _textSlide,
               child: Text(
-                "SmartTrip Kerala",
+                "Sanchara",
                 style: TextStyle(
                   fontSize: isMobile ? 28 : 40,
                   fontWeight: FontWeight.bold,

@@ -1,4 +1,4 @@
-name: flutter_application_1
+name: Sanchara
 description: "A new Flutter project."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
@@ -52,9 +52,12 @@ dependencies:
   flutter_local_notifications: ^19.4.1
   flutter_background_service: ^5.1.0
   flutter_background_service_android: ^6.3.1
+  
+  google_maps_flutter: ^2.13.1
 
 
 dev_dependencies:
+  flutter_launcher_icons: ^0.14.0
   flutter_test:
     sdk: flutter
 
@@ -71,7 +74,7 @@ dev_dependencies:
 # The following section is specific to Flutter packages.
 flutter:
   assets:
-    - assets/sanchara_logo.jpeg
+    - assets/sanchara_logo.png
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
@@ -108,3 +111,7 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+flutter_icons:
+  android: true
+  ios: true
+  image_path: "assets/sanchara_logo.png"

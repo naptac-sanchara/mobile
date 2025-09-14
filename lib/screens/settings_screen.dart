@@ -13,45 +13,58 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
-  // Design palette
-  static const Color _bgGray       = Color(0xFFF2F7FA);
-  static const Color _white        = Color(0xFFFFFFFF);
-  static const Color _neutralGray  = Color(0xFF333446);
-  static const Color _accentBlue   = Color(0xFF3674B5);
+class _SettingsScreenState extends State<SettingsScreen>
+    with WidgetsBindingObserver {
+  // Palette
+  static const Color _bgGray = Color(0xFFF2F7FA);
+  static const Color _white = Color(0xFFFFFFFF);
+  static const Color _neutralGray = Color(0xFF333446);
+  static const Color _subtleGray = Color(0xFF666666);
+  static const Color _lightGray = Color(0xFFDDDDDD);
 
-  bool _allowBackground    = false;
+  bool _allowBackground = false;
   bool _allowNotifications = false;
-  bool _allowGPS           = false;
+  bool _allowGPS = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this); // 👈 listen for lifecycle changes
     _initializeToggles();
   }
 
-  Future<void> _initializeToggles() async {
-    // Stored values
-    final storedBg    = await ConsentService.getBackgroundConsent();
-    final storedNotif = await ConsentService.getNotificationConsent();
-    final storedGPS   = await ConsentService.getLocationConsent();
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this); // cleanup
+    super.dispose();
+  }
 
-    // Live OS permission statuses
-    final osBg    = (await Permission.ignoreBatteryOptimizations.status).isGranted;
+  /// Called when app goes foreground/background
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // 👈 refresh when user comes back from system settings
+      _initializeToggles();
+    }
+  }
+
+  Future<void> _initializeToggles() async {
+    final storedBg = await ConsentService.getBackgroundConsent();
+    final storedNotif = await ConsentService.getNotificationConsent();
+    final storedGPS = await ConsentService.getLocationConsent();
+
+    final osBg = (await Permission.ignoreBatteryOptimizations.status).isGranted;
     final osNotif = (await Permission.notification.status).isGranted;
-    final osGPS   = (await Permission.locationWhenInUse.status).isGranted;
+    final osGPS = (await Permission.locationWhenInUse.status).isGranted;
 
     setState(() {
-      _allowBackground    = storedBg    || osBg;
-      _allowNotifications = storedNotif || osNotif;
-      _allowGPS           = storedGPS   || osGPS;
+      _allowBackground = storedBg && osBg;
+      _allowNotifications = storedNotif && osNotif;
+      _allowGPS = storedGPS && osGPS;
     });
   }
 
-  Future<void> _onToggle({
-    required String key,
-    required bool newValue,
-  }) async {
+  Future<void> _onToggle({required String key, required bool newValue}) async {
     Permission perm;
     switch (key) {
       case 'background':
@@ -67,21 +80,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return;
     }
 
-    // Request system dialog if toggling on
     var status = await perm.status;
     if (newValue && !status.isGranted) {
       status = await perm.request();
     }
 
-    // If permanently denied, offer settings
-    if (status.isPermanentlyDenied) {
+    if (!newValue && status.isGranted) {
+      // 👇 user trying to turn off → must guide to system settings
       await showDialog(
         context: context,
         builder: (_) => AlertDialog(
-          title: const Text("Permission Required"),
+          title: const Text("Permission Change"),
           content: Text(
-            "Please enable ${key == 'gps' ? 'Location' : key.capitalize()} "
-            "permission in app settings.",
+            "To turn off ${key == 'gps' ? 'Location' : key.capitalize()}, please disable it from system settings.",
           ),
           actions: [
             TextButton(
@@ -90,25 +101,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Navigator.of(context).pop();
               },
               child: const Text("Open Settings"),
-            )
+            ),
           ],
         ),
       );
     }
 
-    // Update local state
-    final granted = status.isGranted;
+    final granted = (await perm.status).isGranted;
     setState(() {
-      if (key == 'background') {
-        _allowBackground = granted;
-      } else if (key == 'notifications') {
-        _allowNotifications = granted;
-      } else if (key == 'gps') {
-        _allowGPS = granted;
-      }
+      if (key == 'background') _allowBackground = granted;
+      if (key == 'notifications') _allowNotifications = granted;
+      if (key == 'gps') _allowGPS = granted;
     });
 
-    // Persist in ConsentService
     switch (key) {
       case 'background':
         await ConsentService.setBackgroundConsent(granted);
@@ -124,52 +129,129 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _logout() async {
-    // Clear all SharedPreferences
     final prefs = await SharedPreferences.getInstance();
     await prefs.clear();
-
-    // Clear secure storage
     final secure = const FlutterSecureStorage();
     await secure.deleteAll();
-
-    // Reset consent flags
     await ConsentService.resetConsent();
-
-    // Navigate to login, removing back stack
     if (!mounted) return;
     Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
   }
 
   Widget _buildSwitchTile({
+    required IconData icon,
     required String keyName,
     required String title,
-    required String subtitle,
     required bool value,
   }) {
     return SwitchListTile(
-      tileColor: _white,
-      contentPadding: EdgeInsets.zero,
-      title: Text(title, style: TextStyle(color: _neutralGray)),
-      subtitle: Text(subtitle, style: TextStyle(color: _neutralGray.withOpacity(0.7))),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+      secondary: Icon(icon, color: _subtleGray),
+      title: Text(
+        title,
+        style: TextStyle(color: _neutralGray, fontWeight: FontWeight.w600),
+      ),
       value: value,
-      activeColor: _accentBlue,
+      activeColor: _neutralGray,
+      inactiveTrackColor: _lightGray,
       onChanged: (v) => _onToggle(key: keyName, newValue: v),
     );
   }
 
-  Widget _buildLogoutButton() {
-    return SizedBox(
-      width: double.infinity,
-      child: ElevatedButton.icon(
-        onPressed: _logout,
-        icon: const Icon(Icons.logout, color: Colors.white),
-        label: const Text("Logout"),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: _accentBlue,
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          textStyle: const TextStyle(fontSize: 16, color: Colors.white),
+  Widget _buildCard({required Widget child}) {
+    return Card(
+      color: _white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: _lightGray, width: 1),
+      ),
+      elevation: 0,
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      child: child,
+    );
+  }
+
+  Widget _buildAccountSettings() {
+    return _buildCard(
+      child: ExpansionTile(
+        leading: const Icon(Icons.person, color: _subtleGray),
+        title: Text(
+          "Account Settings",
+          style: TextStyle(color: _neutralGray, fontWeight: FontWeight.w600),
         ),
+        children: [
+          ListTile(
+            leading: const Icon(Icons.logout, color: _subtleGray),
+            title: const Text("Logout"),
+            onTap: _logout,
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_forever, color: _subtleGray),
+            title: const Text("Delete Account"),
+            onTap: () {
+              // TODO: Implement delete account logic
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text("Delete Account pressed")),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHelpContact() {
+    return _buildCard(
+      child: ListTile(
+        leading: const Icon(Icons.help_outline, color: _subtleGray),
+        title: const Text("Help & Contact"),
+        onTap: () {
+          // TODO: Navigate to help/contact screen
+        },
+      ),
+    );
+  }
+
+  Widget _buildAboutUs() {
+    return _buildCard(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline, color: _subtleGray),
+        title: const Text("About Us"),
+        onTap: () {
+          // TODO: Navigate to About screen
+        },
+      ),
+    );
+  }
+
+  Widget _buildPermissions() {
+    return _buildCard(
+      child: ExpansionTile(
+        leading: const Icon(Icons.lock, color: _subtleGray),
+        title: Text(
+          "Permissions",
+          style: TextStyle(color: _neutralGray, fontWeight: FontWeight.w600),
+        ),
+        children: [
+          _buildSwitchTile(
+            icon: Icons.run_circle_outlined,
+            keyName: 'background',
+            title: 'Background Running',
+            value: _allowBackground,
+          ),
+          _buildSwitchTile(
+            icon: Icons.notifications,
+            keyName: 'notifications',
+            title: 'Notifications',
+            value: _allowNotifications,
+          ),
+          _buildSwitchTile(
+            icon: Icons.gps_fixed,
+            keyName: 'gps',
+            title: 'GPS Location',
+            value: _allowGPS,
+          ),
+        ],
       ),
     );
   }
@@ -179,36 +261,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       backgroundColor: _bgGray,
       appBar: AppBar(
-        title: const Text("Settings"),
-        backgroundColor: _accentBlue,
+        title: const Text(
+          "Settings",
+          style: TextStyle(
+            color: Color(0xFF333446),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        backgroundColor: Colors.transparent,
         elevation: 0,
+        iconTheme: const IconThemeData(color: _neutralGray),
       ),
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(16),
         child: ListView(
           children: [
-            _buildSwitchTile(
-              keyName: 'background',
-              title: 'Allow Background Running',
-              subtitle: 'Keep app active for trip tracking',
-              value: _allowBackground,
+            _buildPermissions(),
+            _buildAccountSettings(),
+            _buildHelpContact(),
+            _buildAboutUs(),
+            const SizedBox(height: 20),
+            Center(
+              child: Text(
+                "App version 1.0.0",
+                style: TextStyle(color: _subtleGray, fontSize: 12),
+              ),
             ),
-            const SizedBox(height: 16),
-            _buildSwitchTile(
-              keyName: 'notifications',
-              title: 'Enable Notifications',
-              subtitle: 'Receive trip reminders and updates',
-              value: _allowNotifications,
-            ),
-            const SizedBox(height: 16),
-            _buildSwitchTile(
-              keyName: 'gps',
-              title: 'Allow GPS Location Access',
-              subtitle: 'Detect trip start and end automatically',
-              value: _allowGPS,
-            ),
-            const SizedBox(height: 32),
-            _buildLogoutButton(),
           ],
         ),
       ),
@@ -228,7 +306,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-// Helper extension to capitalize strings
 extension StringCapitalization on String {
   String capitalize() {
     if (isEmpty) return this;

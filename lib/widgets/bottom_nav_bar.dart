@@ -14,8 +14,9 @@ class BottomNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return BottomNavigationBar(
       currentIndex: currentIndex,
-      selectedItemColor: const Color(0xFF00B9F1),
+      selectedItemColor: const Color.fromARGB(255, 51, 52, 53),
       unselectedItemColor: Colors.grey,
+      backgroundColor: const Color(0xFFF5F5F5), // very light grey
       onTap: onTap,
       type: BottomNavigationBarType.fixed,
       items: const [

@@ -9,50 +9,26 @@ class TripFormScreen extends StatefulWidget {
 
 class _TripFormScreenState extends State<TripFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  final TextEditingController _originController = TextEditingController();
-  final TextEditingController _destinationController = TextEditingController();
-  final TextEditingController _startTimeController = TextEditingController();
-  final TextEditingController _endTimeController = TextEditingController();
+
+  final TextEditingController _startPlaceController = TextEditingController();
+  final TextEditingController _endPlaceController = TextEditingController();
   final TextEditingController _purposeController = TextEditingController();
 
-  // Travel type toggle state
+  DateTime? _startTime;
+  DateTime? _endTime;
+
   final List<bool> _travelTypeSelected = [true, false, false];
   final List<String> _travelTypes = ['Individual', 'Family', 'Group'];
-
-  // Companion count
-  int _companionCount = 0;
-  final bool _showCompanionDetails = false;
   final List<Map<String, String>> _companionDetails = [];
 
-  bool _isLoading = false;
-
-  Future<void> _pickTime(
-      BuildContext context, TextEditingController controller) async {
-    final timeOfDay = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.now(),
-    );
-    if (timeOfDay != null) {
-      final formatted = timeOfDay.format(context);
-      controller.text = formatted;
-    }
-  }
+  String get selectedTravelType =>
+      _travelTypes[_travelTypeSelected.indexWhere((e) => e)];
 
   void _toggleTravelType(int index) {
     for (var i = 0; i < _travelTypeSelected.length; i++) {
       _travelTypeSelected[i] = i == index;
     }
     setState(() {});
-  }
-
-  void _incrementCompanions() {
-    setState(() => _companionCount++);
-  }
-
-  void _decrementCompanions() {
-    if (_companionCount > 0) {
-      setState(() => _companionCount--);
-    }
   }
 
   void _addCompanionDetail() {
@@ -102,190 +78,181 @@ class _TripFormScreenState extends State<TripFormScreen> {
     );
   }
 
-  void _submitTrip() async {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _pickDateTime(bool isStart) async {
+    DateTime now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: DateTime(now.year - 1),
+      lastDate: DateTime(now.year + 1),
+    );
+    if (date == null) return;
 
-    setState(() => _isLoading = true);
-    await Future.delayed(const Duration(seconds: 2));
-    setState(() => _isLoading = false);
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.now(),
+    );
+    if (time == null) return;
+
+    final dateTime = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    );
+
+    setState(() {
+      if (isStart) {
+        _startTime = dateTime;
+      } else {
+        _endTime = dateTime;
+      }
+    });
+  }
+
+  void _submitTrip() {
+    if (!_formKey.currentState!.validate()) return;
+    if (_startTime == null || _endTime == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please select start and end time")),
+      );
+      return;
+    }
+
+    final payload = {
+      'startTime': _startTime!.toIso8601String(),
+      'endTime': _endTime!.toIso8601String(),
+      'startPlace': _startPlaceController.text,
+      'endPlace': _endPlaceController.text,
+      'purpose': _purposeController.text,
+      'travelType': selectedTravelType,
+      'companions': _companionDetails,
+    };
+
+    debugPrint("📦 Trip form submitted: $payload");
     Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
-    final selectedTravelType = _travelTypes[
-        _travelTypeSelected.indexWhere((element) => element)];
-
     return Scaffold(
-      backgroundColor: const Color(0xFFF2F7FA),
-      appBar: AppBar(
-        title: const Text('New Trip'),
-        backgroundColor: const Color(0xFF00B9F1),
-        elevation: 0,
-      ),
+      appBar: AppBar(title: const Text('Trip Form')),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Form(
           key: _formKey,
           child: ListView(
             children: [
-              Card(
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-                elevation: 2,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    children: [
-                      TextFormField(
-                        controller: _originController,
-                        decoration: const InputDecoration(
-                          labelText: 'Origin',
-                          prefixIcon: Icon(Icons.place),
-                        ),
-                        validator: (v) =>
-                            v!.isEmpty ? 'Enter origin location' : null,
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _destinationController,
-                        decoration: const InputDecoration(
-                          labelText: 'Destination',
-                          prefixIcon: Icon(Icons.flag),
-                        ),
-                        validator: (v) =>
-                            v!.isEmpty ? 'Enter destination' : null,
-                      ),
-                    ],
-                  ),
+              // Start Time
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text("Start Time"),
+                subtitle: Text(
+                  _startTime != null
+                      ? _startTime.toString()
+                      : "Select start time",
+                ),
+                trailing: IconButton(
+                  icon: const Icon(Icons.calendar_today),
+                  onPressed: () => _pickDateTime(true),
                 ),
               ),
-              const SizedBox(height: 16),
-              Card(
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-                elevation: 2,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    children: [
-                      TextFormField(
-                        controller: _startTimeController,
-                        readOnly: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Start Time',
-                          prefixIcon: Icon(Icons.access_time),
-                        ),
-                        onTap: () => _pickTime(context, _startTimeController),
-                        validator: (v) =>
-                            v!.isEmpty ? 'Select start time' : null,
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _endTimeController,
-                        readOnly: true,
-                        decoration: const InputDecoration(
-                          labelText: 'End Time',
-                          prefixIcon: Icon(Icons.access_time_filled),
-                        ),
-                        onTap: () => _pickTime(context, _endTimeController),
-                        validator: (v) =>
-                            v!.isEmpty ? 'Select end time' : null,
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _purposeController,
-                        decoration: const InputDecoration(
-                          labelText: 'Purpose',
-                          prefixIcon: Icon(Icons.note),
-                        ),
-                        validator: (v) =>
-                            v!.isEmpty ? 'Enter trip purpose' : null,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text('Travel Type',
-                  style: TextStyle(
-                      fontSize: 16,
-                      color: Colors.grey[800],
-                      fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
+
+              // End Time
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text("End Time"),
+                subtitle: Text(
+                  _endTime != null ? _endTime.toString() : "Select end time",
+                ),
+                trailing: IconButton(
+                  icon: const Icon(Icons.calendar_today),
+                  onPressed: () => _pickDateTime(false),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Start Place
+              TextFormField(
+                controller: _startPlaceController,
+                decoration: const InputDecoration(
+                  labelText: 'Start Place',
+                  prefixIcon: Icon(Icons.location_on),
+                ),
+                validator: (v) => v == null || v.isEmpty ? 'Required' : null,
+              ),
+              const SizedBox(height: 16),
+
+              // End Place
+              TextFormField(
+                controller: _endPlaceController,
+                decoration: const InputDecoration(
+                  labelText: 'End Place',
+                  prefixIcon: Icon(Icons.location_on),
+                ),
+                validator: (v) => v == null || v.isEmpty ? 'Required' : null,
+              ),
+              const SizedBox(height: 16),
+
+              // Purpose
+              TextFormField(
+                controller: _purposeController,
+                decoration: const InputDecoration(
+                  labelText: 'Purpose of Trip',
+                  prefixIcon: Icon(Icons.edit),
+                ),
+                validator: (v) => v == null || v.isEmpty ? 'Required' : null,
+              ),
+
+              const SizedBox(height: 16),
+              const Text("Travel Type"),
               ToggleButtons(
                 isSelected: _travelTypeSelected,
                 onPressed: _toggleTravelType,
-                borderRadius: BorderRadius.circular(8),
-                selectedColor: Colors.white,
-                fillColor: const Color(0xFF00B9F1),
-                color: Colors.black87,
                 children: _travelTypes
-                    .map((type) => Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 8),
-                          child: Text(type),
-                        ))
+                    .map(
+                      (e) => Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Text(e),
+                      ),
+                    )
                     .toList(),
               ),
+
               const SizedBox(height: 16),
-              Text('Companions: $_companionCount',
-                  style: TextStyle(
-                      fontSize: 16,
-                      color: Colors.grey[800],
-                      fontWeight: FontWeight.w600)),
               Row(
-                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  const Text("Companions:"),
                   IconButton(
-                    onPressed: _decrementCompanions,
-                    icon: const Icon(Icons.remove_circle_outline),
-                    color: Colors.redAccent,
+                    icon: const Icon(Icons.remove),
+                    onPressed: () {
+                      if (_companionDetails.isNotEmpty) {
+                        _companionDetails.removeLast();
+                        setState(() {});
+                      }
+                    },
                   ),
-                  const SizedBox(width: 12),
-                  Text('$_companionCount',
-                      style: const TextStyle(fontSize: 18)),
-                  const SizedBox(width: 12),
                   IconButton(
-                    onPressed: _incrementCompanions,
-                    icon: const Icon(Icons.add_circle_outline),
-                    color: const Color(0xFF00B9F1),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              ExpansionTile(
-                title: const Text('Add Companion Details (Optional)'),
-                children: [
-                  ...List.generate(
-                      _companionDetails.length, _buildCompanionFields),
-                  TextButton.icon(
+                    icon: const Icon(Icons.add),
                     onPressed: _addCompanionDetail,
-                    icon: const Icon(Icons.group_add),
-                    label: const Text('Add Another Companion'),
                   ),
                 ],
               ),
+
+              ...List.generate(_companionDetails.length, _buildCompanionFields),
+
               const SizedBox(height: 24),
-              GestureDetector(
-                onTap: _submitTrip,
-                child: Container(
-                  alignment: Alignment.center,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 0, vertical: 16),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF00B9F1), Color(0xFF002970)],
-                    ),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: _isLoading
-                      ? const CircularProgressIndicator(
-                          valueColor:
-                              AlwaysStoppedAnimation<Color>(Colors.white))
-                      : const Text('Save Trip',
-                          style: TextStyle(
-                              color: Colors.white, fontSize: 16)),
+              ElevatedButton(
+                onPressed: _submitTrip,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF3674B5),
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                ),
+                child: const Text(
+                  'Confirm Trip',
+                  style: TextStyle(fontSize: 16, color: Colors.white),
                 ),
               ),
             ],

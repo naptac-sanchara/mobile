@@ -43,3 +43,20 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Firebase / Google services config (use the *.example templates)
+**/google-services.json
+**/GoogleService-Info.plist
+
+# Android signing
+key.properties
+**/*.keystore
+**/*.jks
+
+# Local build reports
+android/build/

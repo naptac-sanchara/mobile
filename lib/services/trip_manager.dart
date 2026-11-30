@@ -25,7 +25,6 @@ class TripManager {
   DateTime? _lastTripEndedAt;
 
   static const double _startThreshold = 10.0;
-  static const double _stationaryThreshold = 20.0;
   static const int _autoStartMin = 1;
   static const int _stationaryMin = 1;
   static const int _cooldownMin = 1;
@@ -52,7 +51,7 @@ class TripManager {
       try {
         await TripService.instance.ingestSinglePoint(
           tripId: _tripId!,
-          timestamp: pos.timestamp ?? DateTime.now(),
+          timestamp: pos.timestamp,
           lat: pos.latitude,
           lng: pos.longitude,
           mode: _mode,
@@ -127,7 +126,7 @@ void confirmStart() async {
 
   Future.delayed(const Duration(milliseconds: 500), () {
     navigatorKey.currentState?.pushNamed('/tripForm', arguments: {
-      'startTime': _collected.first.timestamp ?? DateTime.now(),
+      'startTime': _collected.first.timestamp,
       'endTime': DateTime.now(),
       'startLocation': _collected.first,
       'endLocation': _lastPos,
@@ -239,8 +238,8 @@ void _checkStationary(Position pos) {
     if (!_tripStarted || _tripId == null) return;
 
     final points = _collected.map((p) => {
-      'clientId': 'pt-${p.timestamp?.millisecondsSinceEpoch ?? DateTime.now().millisecondsSinceEpoch}',
-      'timestamp': p.timestamp?.millisecondsSinceEpoch ?? DateTime.now().millisecondsSinceEpoch,
+      'clientId': 'pt-${p.timestamp.millisecondsSinceEpoch}',
+      'timestamp': p.timestamp.millisecondsSinceEpoch,
       'lat': p.latitude,
       'lng': p.longitude,
     }).toList();

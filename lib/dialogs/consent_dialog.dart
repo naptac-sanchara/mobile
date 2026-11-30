@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:Sanchara/main.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:Sanchara/services/consent_service.dart';

@@ -74,7 +74,7 @@ dev_dependencies:
 # The following section is specific to Flutter packages.
 flutter:
   assets:
-    - assets/sanchara_logo.png
+    - assets/Sanchara_logo.png
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
@@ -114,4 +114,4 @@ flutter:
 flutter_icons:
   android: true
   ios: true
-  image_path: "assets/sanchara_logo.png"
+  image_path: "assets/Sanchara_logo.png"
